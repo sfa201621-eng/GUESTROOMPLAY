@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QuestHub — Гравець</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080d18;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.container{max-width:850px;margin:auto;padding:20px}
+.card{background:#121b2c;border:1px solid #293750;border-radius:20px;padding:20px;margin:15px 0}
+button,input{width:100%;padding:14px;margin-top:9px;border:0;border-radius:12px;font-size:16px}
+input{background:#0b1322;border:1px solid #394b68;color:white}
+button{background:#3867ff;color:white;font-weight:bold}
+.secondary{background:#273650}.danger{background:#b9364b}
+.hidden{display:none}.tag{display:inline-block;background:#263653;padding:6px 10px;border-radius:20px;margin:3px}
+.good{color:#6ee7a0}.bad{color:#ff8795}
+.quest{background:#0d1626;border:1px solid #293750;padding:16px;border-radius:16px;margin-top:12px}
+.timer{text-align:center;font-size:48px;font-weight:bold;padding:15px}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>🎯 QuestHub</h1>
+<p>👤 Панель гравця</p>
+
+<div id="login" class="card">
+<h2>🔐 Вхід</h2>
+<input id="code" placeholder="Код гравця, наприклад P001">
+<button onclick="login()">Увійти</button>
+<p id="loginMsg"></p>
+</div>
+
+<div id="app" class="hidden">
+
+<div class="card">
+<h2>👋 Привіт, <span id="name"></span>!</h2>
+<p>🎟️ Код: <b id="playerCode"></b></p>
+<p>⭐ Бали: <b id="points"></b></p>
+<button class="secondary" onclick="logout()">🚪 Вийти</button>
+</div>
+
+<div class="card">
+<h2>📢 Оголошення</h2>
+<div id="notices"></div>
+</div>
+
+<div class="card">
+<h2>🎮 Доступні квести</h2>
+<div id="quests"></div>
+</div>
+
+</div>
+</div>
+
+<script>
+let db=JSON.parse(localStorage.getItem("questhub_database"))||{
+players:[],quests:[],notices:[],results:[]
+};
+
+let player=null;
+let timer=null;
+let seconds=0;
+
+function login(){
+let code=document.getElementById("code").value.trim().toUpperCase();
+
+player=db.players.find(p=>p.code===code);
+
+if(!player){
+document.getElementById("loginMsg").innerHTML=
+'<span class="bad">❌ Гравця не знайдено</span>';
+return;
+}
+
+document.getElementById("login").classList.add("hidden");
+document.getElementById("app").classList.remove("hidden");
+
+render();
+}
+
+function logout(){
+player=null;
+document.getElementById("app").classList.add("hidden");
+document.getElementById("login").classList.remove("hidden");
+document.getElementById("code").value="";
+}
+
+function render(){
+document.getElementById("name").innerText=
+player.name+" "+player.surname;
+
+document.getElementById("playerCode").innerText=player.code;
+document.getElementById("points").innerText=player.points||0;
+
+renderNotices();
+renderQuests();
+}
+
+function renderNotices(){
+let box=document.getElementById("notices");
+
+if(!db.notices.length){
+box.innerHTML="<p>Оголошень немає.</p>";
+return;
+}
+
+box.innerHTML=db.notices.map(n=>`
+<div class="quest">
+📢 <b>Оголошення</b>
+<p>${escapeHTML(n.text)}</p>
+<small>${n.date}</small>
+</div>
+`).join("");
+}
+
+function renderQuests(){
+let box=document.getElementById("quests");
+
+if(!db.quests.length){
+box.innerHTML="<p>Квестів поки немає.</p>";
+return;
+}
+
+box.innerHTML=db.quests.map((q,i)=>`
+
+<div class="quest">
+
+<h3>
+${q.mode==="points"?"⭐":"👻"}
+${escapeHTML(q.name)}
+</h3>
+
+<p>${escapeHTML(q.description||"")}</p>
+
+<span class="tag">
+${q.mode==="points"?"⭐ З балами":"👻 Без балів"}
+</span>
+
+${q.time?`
+<span class="tag">⏱️ ${q.time} хв</span>
+`:""}
+
+<button onclick="openQuest(${i})">
+▶️ Почати
+</button>
+
+</div>
+
+`).join("");
+}
+
+function openQuest(index){
+
+let q=db.quests[index];
+
+let completed=player.completed||[];
+
+let html=`
+
+<div class="card">
+
+<button class="secondary" onclick="render()">
+← Назад
+</button>
+
+<h2>${escapeHTML(q.name)}</h2>
+
+<p>${escapeHTML(q.description||"")}</p>
+
+${q.time?`
+<div class="timer" id="timer">
+${formatTime(q.time*60)}
+</div>
+`:""}
+
+<div id="tasks">
+
+${q.tasks.map((t,i)=>`
+
+<div class="quest">
+
+<h3>
+🧩 ${i+1}. ${escapeHTML(t.title)}
+</h3>
+
+${t.hint?`
+<p>💡 Підказка: ${escapeHTML(t.hint)}</p>
+`:""}
+
+${completed.includes(t.id)?
+`<p class="good">✅ Виконано</p>`:
+
+`
+<input id="answer_${t.id}" placeholder="Введи відповідь">
+<button onclick="check('${q.id}',${t.id})">
+Перевірити
+</button>
+<p id="result_${t.id}"></p>
+`
+}
+
+</div>
+
+`).join("")}
+
+</div>
+</div>
+`;
+
+document.getElementById("quests").innerHTML=html;
+
+if(q.time){
+seconds=q.time*60;
+startTimer();
+}
+}
+
+function check(questId,taskId){
+
+let q=db.quests.find(x=>x.id===questId);
+let task=q.tasks.find(x=>x.id===taskId);
+
+let input=document.getElementById("answer_"+taskId);
+let result=document.getElementById("result_"+taskId);
+
+let answer=input.value.trim().toLowerCase();
+
+if(answer===task.answer){
+
+if(!player.completed)player.completed=[];
+
+player.completed.push(task.id);
+
+if(q.mode==="points"){
+player.points=(player.points||0)+Number(task.points||0);
+}
+
+db.players=db.players.map(p=>
+p.code===player.code?player:p
+);
+
+db.results.push({
+name:player.name+" "+player.surname,
+quest:q.name,
+points:q.mode==="points"?task.points:0,
+date:new Date().toLocaleString("uk-UA")
+});
+
+localStorage.setItem(
+"questhub_database",
+JSON.stringify(db)
+);
+
+result.innerHTML=
+`<span class="good">✅ Правильно! ${
+q.mode==="points"?"+ "+task.points+" балів 🎉":"Завдання виконано 👻"
+}</span>`;
+
+}else{
+
+result.innerHTML=
+'<span class="bad">❌ Неправильно. Спробуй ще.</span>';
+
+}
+}
+
+function startTimer(){
+
+clearInterval(timer);
+
+timer=setInterval(()=>{
+
+if(seconds<=0){
+clearInterval(timer);
+alert("⏰ Час вийшов!");
+return;
+}
+
+seconds--;
+
+let el=document.getElementById("timer");
+if(el)el.innerText=formatTime(seconds);
+
+},1000);
+}
+
+function formatTime(s){
+return String(Math.floor(s/60)).padStart(2,"0")
++":"+String(s%60).padStart(2,"0");
+}
+
+function escapeHTML(t){
+return String(t)
+.replaceAll("&","&amp;")
+.replaceAll("<","&lt;")
+.replaceAll(">","&gt;")
+.replaceAll('"',"&quot;")
+.replaceAll("'","&#039;");
+}
+</script>
+
+</body>
+</html>
